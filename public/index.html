@@ -91,7 +91,7 @@ const STAGES={
 let STAGE='fukuoka',SG=STAGES.fukuoka;
 try{const v=localStorage.getItem('boat_stage');if(STAGES[v])STAGE=v;}catch(e){}
 let L,R,P,BX,BXL,BY,PITX,PITBACK;
-const LAPS=3,START_T=17,SIG=15,SL=0;
+const LAPS=3,START_T=38,SIG=36,SL=0;   // ピット離れから大時計0まで36秒（1マーク→2マークを回って待機する時間）
 function setDims(k){SG=STAGES[k];STAGE=k;L=SG.L;R=SG.R;P=4*L+2*Math.PI*R;BY=SG.BY;BXL=L+SG.BXL;BX=L+SG.BX;PITBACK=SG.pit==='back';PITX=PITBACK?-L-100:-L-90;}
 setDims(STAGE);
 const COL=[['#ffffff','#111'],['#1a1a1a','#fff'],['#e3262b','#fff'],['#1f5fd6','#fff'],['#ffd21f','#111'],['#1f9b4a','#fff']];
@@ -99,6 +99,7 @@ const VMAX=265,ACC=230,DRAG=ACC/VMAX;
 let boats=[],state='menu',t0=0,clockT=0,record=null,view='fp',thr=0;
 try{record=JSON.parse(localStorage.getItem('boat_best')||'null')}catch(e){}
 const keys={l:0,r:0,u:0,d:0};
+let LEAN=1;try{const v=parseFloat(localStorage.getItem('boat_lean'));if(v>=0&&v<=2)LEAN=v;}catch(e){}   // ターンで体を内側に傾ける強さ（0〜2）
 const HWMAX=330;let hwA=0,stSm=0;   // ハンドルの角度（度）。±330度（ほぼ1回転）でいっぱい
 function setHW(v){hwA=Math.max(-HWMAX,Math.min(HWMAX,v));const g=document.getElementById('hwg');if(g)g.style.transform=`rotate(${hwA}deg)`;}
 
@@ -155,9 +156,17 @@ function buildStage(k){
   walls.forEach(([x,z,w,d])=>add(new THREE.Mesh(new THREE.BoxGeometry(w,14,d),wallM),x,4,z));
   for(let x=-BXL;x<=BX;x+=40)[-BY-30,BY+30].forEach(z=>add(new THREE.Mesh(new THREE.BoxGeometry(30,3,4),fM),x,1.5,z));
   for(let z=-BY;z<=BY;z+=40)[-BXL-30,BX+30].forEach(x=>add(new THREE.Mesh(new THREE.BoxGeometry(4,3,30),fM),x,1.5,z));
-  const st=new THREE.Mesh(new THREE.BoxGeometry(BX+BXL+200,70,90),[wallM,wallM,new THREE.MeshLambertMaterial({color:'#9aa4ab'}),wallM,wallM,new THREE.MeshLambertMaterial({map:crowd})]);
-  st.rotation.x=0.5;add(st,(BX-BXL)/2,32,BY+190);
-  add(new THREE.Mesh(new THREE.BoxGeometry(BX+BXL+240,6,110),new THREE.MeshLambertMaterial({color:'#2f5f86'})),(BX-BXL)/2,92,BY+210);
+  const stand=(x0,x1,h,roofCol)=>{const w=x1-x0,st=new THREE.Mesh(new THREE.BoxGeometry(w,h,90),[wallM,wallM,new THREE.MeshLambertMaterial({color:'#9aa4ab'}),wallM,wallM,new THREE.MeshLambertMaterial({map:crowd})]);
+    st.rotation.x=0.5;add(st,(x0+x1)/2,h/2-3,BY+190);add(new THREE.Mesh(new THREE.BoxGeometry(w+30,6,110),new THREE.MeshLambertMaterial({color:roofCol})),(x0+x1)/2,h+22,BY+210);};
+  if(k==='fukuoka'){
+    // 福岡：中央スタンドと東スタンド、西に芝生広場、1マークの先は河口と橋、うしろに街
+    stand(-L*0.55,L*0.3,80,'#2f5f86');stand(L*0.3,BX+80,60,'#3c6e96');
+    const lawn=new THREE.Mesh(new THREE.PlaneGeometry(BXL-L*0.55+120,260),new THREE.MeshLambertMaterial({color:'#6fae4f'}));lawn.rotation.x=-Math.PI/2;add(lawn,(-BXL-120-L*0.55)/2,-2.5,BY+240);
+    for(let i=0;i<7;i++){const tr=new THREE.Mesh(new THREE.ConeGeometry(14,40,8),new THREE.MeshLambertMaterial({color:'#3f7d3a'}));add(tr,-BXL-60+i*60,18,BY+330);}
+    const br=new THREE.Mesh(new THREE.BoxGeometry(60,10,1800),new THREE.MeshLambertMaterial({color:'#c9ccd1'}));add(br,BX+700,26,-300);
+    for(let z=-1100;z<=500;z+=200)add(new THREE.Mesh(new THREE.BoxGeometry(14,26,14),wallM),BX+700,10,z);
+    for(let i=0;i<22;i++){const h=60+Math.random()*220,bd=new THREE.Mesh(new THREE.BoxGeometry(60+Math.random()*80,h,60+Math.random()*60),new THREE.MeshLambertMaterial({color:['#b8c0c8','#d5d1c8','#9fa9b3','#e3e0da'][i%4]}));add(bd,-1400+i*150+Math.random()*60,h/2-3,-BY-560-Math.random()*400);}
+  }else stand(-BXL-100,BX+100,70,'#2f5f86');
   add(new THREE.Mesh(new THREE.BoxGeometry(80,80,6),[wallM,wallM,wallM,wallM,wallM,new THREE.MeshBasicMaterial({map:ctex})]),SL+200,90,BY+120);
   add(new THREE.Mesh(new THREE.BoxGeometry(8,60,8),wallM),SL+200,30,BY+120);
   const lineM=new THREE.MeshBasicMaterial({color:'#ffffff',transparent:true,opacity:0.6});
@@ -261,7 +270,7 @@ function setup(ctrls){
   for(let i=0;i<6;i++){
     // 福岡はピットがバック側。2マークの裏に横ならびで、コースの内側（下）を向いている
     const b=newBoat(i,ctrls[i]);b.x=PITX+i*42;b.y=PITBACK?-BY+12:BY-12;b.a=PITBACK?Math.PI/2:-Math.PI/2;b.react=0.15+Math.random()*0.45;
-    b.ps=prog(b.x,b.y);b.total=-((((SL+L-b.ps)%P)+P)%P);b.m=meshes[i];boats.push(b);   // total＝スタートラインまでの残りの距離（マイナス）
+    b.ps=prog(b.x,b.y);b.total=-P;b.m=meshes[i];boats.push(b);   // total はスタートの瞬間に決めなおす
   }
   state='start';clockT=START_T;t0=performance.now();setThr(0);setHW(0);stSm=0;
   const m=ME().mo,st=(v,a,b)=>'★'.repeat(Math.max(1,Math.min(5,Math.round(1+(v-a)/(b-a)*4))));
@@ -297,10 +306,10 @@ function preAI(b){
   if(SIG-clockT<b.react){b.gas=0;b.steer=0;return;}
   const v=Math.hypot(b.vx,b.vy),slow=b.i<3,hx=SL-(slow?170:310),hy=R+12+b.i*Math.min(26,(BY-R-24)/6);
   if(!b.ph)b.ph='out';
-  if(b.ph==='out'){                                        // コースにそって2マークを回る（外めを回る）
+  if(b.ph==='out'){                                        // ピットを出たら1マーク→バック→2マークと大きく回る（外めを回る）
     const [tx,ty]=pathPt(b.ps+90+v*0.4,60+b.i*8),d=ang(b,tx,ty);
-    b.steer=Math.max(-1,Math.min(1,d*3));b.gas=Math.abs(d)>0.6?0.3:0.55;
-    if(b.y>R*0.6&&b.x>-L-60&&Math.cos(b.a)>0.3)b.ph='hold';
+    b.steer=Math.max(-1,Math.min(1,d*3));b.gas=Math.abs(d)>0.6?0.35:(clockT<12?0.85:0.7);
+    if(b.r2&&b.y>R*0.5&&Math.cos(b.a)>0.3)b.ph='hold';
     return;
   }
   const dist=SL-b.x,tr=clockT+b.delay;
@@ -325,18 +334,24 @@ function physics(b,dt){
   if(b.wake){f*=1-0.55*dt;side+=(Math.random()-.5)*90*dt;b.bank+=(Math.random()-.5)*0.08;}
   const acc=accOf(b);
   f+=acc*b.gas*dt;f-=acc/vmOf(b)*f*dt;if(b.gas<0.05)f-=40*dt*Math.sign(f);
-  side*=Math.exp(-(4.8-2.6*b.gas)*mw*dt);
+  const lw=b.ctrl==='me'?LEAN:1,slipL=lw>1.3?(lw-1.3)*0.6:0;
+  side*=Math.exp(-(4.8-2.6*b.gas)*mw*(1-slipL)*dt);
   if(SG.wave>0.15&&Math.abs(f)>60){side+=(Math.random()-.5)*SG.wave*70*dt*(Math.abs(f)/200);f*=1-SG.wave*0.06*dt;b.bank+=(Math.random()-.5)*SG.wave*0.03;}   // 波でゆれる・はねる
-  const sp=Math.abs(f),turn=(2.6-0.7*b.gas)*Math.min(1,0.25+sp/140)*(0.8+0.2*mw);
+  const sp=Math.abs(f),turn=(2.6-0.7*b.gas)*Math.min(1,0.25+sp/140)*(0.8+0.2*mw)*(1+0.1*Math.min(lw,1));
   b.a+=b.steer*turn*dt;b.bank+=(b.steer*Math.min(1,sp/150)*0.25-b.bank)*Math.min(1,dt*5);
   b.vx=f*c-side*s;b.vy=f*s+side*c;b.x+=b.vx*dt;b.y+=b.vy*dt;
   bounds(b);
+  if(state==='start'&&clockT<=SIG){if(!b.r1&&b.x>L-30)b.r1=1;if(b.r1&&!b.r2&&b.x<-L+30)b.r2=1;}
   const ns=prog(b.x,b.y);let d=ns-b.ps;if(d<-P/2)d+=P;if(d>P/2)d-=P;b.total+=d;b.ps=ns;
   if(state==='race'&&b.total<T1&&inTurn(b)&&!b.tac1)b.tac1=b.ctrl==='me'?tactic(b).t:b.tac;
   trail(b,sp);
 }
 function bounds(b){
-  for(const mx of [-L,L]){const dx=b.x-mx,dy=b.y,dd=Math.hypot(dx,dy);if(dd<26){b.x=mx+dx/dd*26;b.y=dy/dd*26;b.vx*=0.6;b.vy*=0.6;SND.hit(b);}}
+  for(const mx of [-L,L]){const dx=b.x-mx,dy=b.y,dd=Math.hypot(dx,dy);
+    if(dd<26&&dd>0){const nx=dx/dd,ny=dy/dd;b.x=mx+nx*27;b.y=ny*27;                 // マークに当たったら跳ね返る
+      const vn=b.vx*nx+b.vy*ny;if(vn<0){b.vx-=1.5*vn*nx;b.vy-=1.5*vn*ny;b.vx*=0.85;b.vy*=0.85;}
+      const tx=-ny,ty=nx,sg=Math.cos(b.a)*tx+Math.sin(b.a)*ty>=0?1:-1;let da=Math.atan2(ty*sg,tx*sg)-b.a;  // 艇の向きをマークにそう方向へ少し回す
+      while(da>Math.PI)da-=2*Math.PI;while(da<-Math.PI)da+=2*Math.PI;b.a+=da*0.35;SND.hit(b);}}
   if(Math.abs(b.x)<L&&Math.abs(b.y)<18){b.y=b.y<0?-18:18;b.vy*=-0.3;b.vx*=0.85;}
   if(b.x<-BXL){b.x=-BXL;b.vx*=-0.3}if(b.x>BX){b.x=BX;b.vx*=-0.3}if(b.y<-BY){b.y=-BY;b.vy*=-0.3}if(b.y>BY){b.y=BY;b.vy*=-0.3}
 }
@@ -486,7 +501,9 @@ function loop(now){
       if(pc>SIG&&clockT<=SIG){flash('ピット離れ！');SND.horn(0.9);}
       if(clockT<=5&&clockT>0&&Math.ceil(pc)!==Math.ceil(clockT))SND.pip(Math.ceil(clockT));
       if(clockT<=0){state='race';$('clock').style.display='none';flash('スタート！');SND.pip(0);
-        [...boats].sort((a,b)=>offOf(a)-offOf(b)).forEach((b,k)=>b.course=k+1);}
+        [...boats].sort((a,b)=>offOf(a)-offOf(b)).forEach((b,k)=>b.course=k+1);
+        boats.forEach(b=>{if(b.ctrl==='net')return;let d=b.ps-(SL+L);if(d>P/2)d-=P;if(d<-P/2)d+=P;b.total=d;
+          if(d>=0&&b.y>0){b.fly=1;b.crossT=-Math.min(0.99,d/Math.max(60,Math.hypot(b.vx,b.vy)));if(b.ctrl==='me')flash('フライング！');}});}
     }
     else clockT-=dt;
     boats.forEach(b=>{if(b.ctrl==='ai')steerAI(b);});
@@ -495,7 +512,7 @@ function loop(now){
       if(b.ctrl==='net'){applyNet(b,dt,now);return;}
       if(b.fin&&b.ctrl==='me'){physics(b,dt);return;}
       const before=b.total;physics(b,dt);
-      if(before<0&&b.total>=0&&b.crossT===null){b.crossT=-clockT;if(clockT>0&&!b.fly){b.fly=1;if(b.ctrl==='me')flash('フライング！');}}
+      if(state==='race'&&before<0&&b.total>=0&&b.crossT===null)b.crossT=-clockT;
       if(!b.fin&&b.total>=P*LAPS){b.fin=Math.max(0.01,-clockT);if(b.ctrl==='me')finish();}});
     collide();
     if(state==='race')firstTurn();
@@ -511,15 +528,17 @@ function hud(){
   $('lap').innerHTML=pre?'<b>-</b>/3 周':`<b>${lap}</b>/${LAPS} 周`;
   $('pos').innerHTML=pre?(me.fly?'<b style="color:#ff6a1a">F</b>':'<b>-</b>着'):me.fly?'<b style="color:#ff6a1a">F</b>失格':`<b>${ranks().indexOf(me)+1}</b>着`;
   $('motor').style.display=pre?'block':'none';
-  $('phase').textContent=!pre?'':clockT>SIG?'まもなくピット離れ':me.x<SL-120||me.y<0?(PITBACK?'2マークを回ってスタートラインのうしろへ':'スタートラインのうしろで待機'):'大時計が0でスタートライン！';
+  $('phase').textContent=!pre?'':clockT>SIG?'まもなくピット離れ':!me.r1?'ピットを出て1マークを回ろう':!me.r2?'バックを走って2マークを回ろう':clockT>4?'スタートラインのうしろで待機':'大時計が0でスタートライン！';
   $('spd').innerHTML=Math.round(Math.hypot(me.vx,me.vy)*0.3)+'<small>km/h</small>';
 }
 function render(t,dt){
   wt.offset.x=t*0.004;wt.offset.y=t*0.002;
   marks.forEach((m,k)=>m.position.y=Math.sin(t*2+k)*1.2+(k===0?Math.sin(t*1.3)*0.8:0));
   drawClock(state==='start'?Math.max(0,Math.ceil(clockT)):0);
-  boats.forEach(b=>{const g=b.m.gr;g.position.set(b.x,Math.sin(t*9+b.i)*0.4+Math.sin(t*3.1+b.x*0.02)*SG.wave*1.6,b.y);g.rotation.set(0,0,0);g.rotateY(-b.a);g.rotateX(-b.bank);
+  boats.forEach(b=>{const g=b.m.gr;g.position.set(b.x,Math.sin(t*9+b.i)*0.4+Math.sin(t*3.1+b.x*0.02)*SG.wave*1.6,b.y);g.rotation.set(0,0,0);g.rotateY(-b.a);g.rotateX(b.bank*0.6);
     g.rotateZ(Math.min(0.12,Math.hypot(b.vx,b.vy)/2200));
+    const ln=(b.ctrl==='me'?LEAN:1)*b.steer*Math.min(1,Math.hypot(b.vx,b.vy)/120);b.lean=(b.lean||0)+(ln-(b.lean||0))*0.15;
+    b.m.rider.rotation.x=b.lean*0.55;b.m.rider.position.z=b.lean*2.2;   // 体をターンの内側へ傾ける
     const fp=b.ctrl==='me'&&view==='fp';b.m.rider.visible=!fp;b.m.num.visible=!fp;});
   for(let i=0;i<NW;i++){const p=wd[i];if(p.l<=0){wpos[i*3+1]=-99;continue;}
     p.l-=dt*(p.s?1.4:0.45);p.x+=p.vx*dt;p.z+=p.vz*dt;p.vx*=0.98;p.vz*=0.98;
@@ -529,7 +548,7 @@ function render(t,dt){
   const W=innerWidth,H=innerHeight;rd.setSize(W,H,false);cam.aspect=W/H;
   const me=ME();
   if(me){const c=Math.cos(me.a),s=Math.sin(me.a),sp=Math.hypot(me.vx,me.vy);
-    if(view==='fp'){cam.position.set(me.x-c*3,13+Math.sin(t*9)*0.4+Math.sin(t*3.1+me.x*0.02)*SG.wave*1.6,me.y-s*3);cam.up.set(-Math.sin(me.bank)*s,1,Math.sin(me.bank)*c);
+    if(view==='fp'){cam.position.set(me.x-c*3,13+Math.sin(t*9)*0.4+Math.sin(t*3.1+me.x*0.02)*SG.wave*1.6,me.y-s*3);{const rl=-(me.bank*0.6+(me.lean||0)*0.35);cam.up.set(-Math.sin(rl)*s,1,Math.sin(rl)*c);}
       cam.lookAt(me.x+c*100,6,me.y+s*100);wheel.visible=true;wheel.rotation.z=-hwA*Math.PI/180;cam.fov=70+sp/265*14;}
     else{cam.up.set(0,1,0);const tx=me.x-c*90,tz=me.y-s*90;cam.position.x+=(tx-cam.position.x)*0.15;cam.position.z+=(tz-cam.position.z)*0.15;cam.position.y=48;
       cam.lookAt(me.x+c*40,0,me.y+s*40);wheel.visible=false;cam.fov=62;}}
@@ -569,8 +588,11 @@ function intro(){
   showCard(`<h1>ボートレース</h1>
   <p>6艇で3周。何号艇になるかはランダム。</p>
   <p>右の<b>出力レバー</b>でエンジンの強さを決める。上げるほど速いけど、ターンでふくらむ。</p>
-  <p><b>ピット離れ</b>の合図でピットを出て、スタートラインのうしろで待機。大時計が<b>0</b>になってからスタートラインをこえよう。早すぎると<b>フライング</b>！</p>
+  <p><b>ピット離れ</b>の合図でピットを出たら、1マーク→2マークと大きく回って、スタートラインのうしろで待機。大時計が<b>0</b>になってからスタートラインをこえよう。早すぎると<b>フライング</b>！</p>
   <p>モーターは毎回ちがう（<b>出足</b>・<b>伸び</b>・<b>回り足</b>）。前の艇のうしろは<b>引き波</b>。外から全開で<b>まくり</b>、内に切りこめば<b>差し</b>。</p>
+  <p style="margin:12px 0 4px"><b>ターンの体の傾き</b> <span id="lnv">${Math.round(LEAN*100)}%</span></p>
+  <input id="ln" type="range" min="0" max="200" step="10" value="${Math.round(LEAN*100)}" style="width:100%;accent-color:#ff6a1a" aria-label="ターンの体の傾き">
+  <p class="keys">ターンで体を内側に傾ける強さ。傾けると少し小さく回れる。130%をこえると傾けすぎで横にすべりやすい。</p>
   <p class="keys">左下のハンドルを指でくるくる回して曲がる。パソコン：←→でハンドル、↑↓（W・S）で出力、Vで視点</p>
   ${record?`<p class="keys">ベスト ${record.toFixed(2)}秒</p>`:''}
   <p style="margin-top:14px"><b>ステージ</b></p>
@@ -583,6 +605,7 @@ function intro(){
     <button class="go" id="fr" style="background:#0b5d8c">部屋に入る</button>
   </div>`);
   $('go').onclick=start;
+  $('ln').oninput=e=>{LEAN=e.target.value/100;$('lnv').textContent=e.target.value+'%';try{localStorage.setItem('boat_lean',String(LEAN))}catch(x){}};
   document.querySelectorAll('#stg button').forEach(b=>b.onclick=()=>{buildStage(b.dataset.k);try{localStorage.setItem('boat_stage',b.dataset.k)}catch(e){}intro();});
   $('fr').onclick=()=>{const c=($('cd').value||'').replace(/\D/g,'').slice(0,4);if(c.length<1){$('cd').focus();return;}joinRoom(c,$('nm').value.trim());};
 }
@@ -590,7 +613,7 @@ $('snd').textContent='音：'+(SND.on?'ON':'OFF');
 $('snd').onclick=()=>{SND.init();$('snd').textContent='音：'+(SND.toggle()?'ON':'OFF');$('snd').blur();};
 $('view').onclick=()=>{view=view==='fp'?'tp':'fp';$('view').textContent='視点：'+(view==='fp'?'一人称':'うしろ');$('view').blur();};
 const km={ArrowLeft:'l',a:'l',ArrowRight:'r',d:'r',ArrowUp:'u',w:'u',ArrowDown:'d',s:'d'};
-addEventListener('keydown',e=>{if(e.target.tagName==='INPUT'){if(e.key==='Enter')$('fr').click();return;}const k=km[e.key];if(k){keys[k]=1;e.preventDefault();}if(e.key==='v')$('view').click();
+addEventListener('keydown',e=>{if(e.target.tagName==='INPUT'){if(e.key==='Enter'&&e.target.type!=='range')$('fr').click();return;}const k=km[e.key];if(k){keys[k]=1;e.preventDefault();}if(e.key==='v')$('view').click();
   if(e.key==='Enter'&&$('menu').style.display!=='none')($('go')||$('again'))?.click();});
 addEventListener('keyup',e=>{const k=km[e.key];if(k)keys[k]=0;});
 // ハンドル：まわすとその角度のまま。はなすとゆっくり真ん中にもどる
