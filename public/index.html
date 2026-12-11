@@ -36,6 +36,8 @@ html,body{margin:0;height:100%;background:#073a59;color:var(--ink);font:16px/1.4
 #hw:focus-visible{outline:3px solid var(--y)}
 #hw svg{width:100%;height:100%;display:block;filter:drop-shadow(0 4px 6px #0008)}
 .lp{left:14px}.rp{right:14px}
+#lnbox{position:fixed;left:14px;bottom:calc(max(14px,env(safe-area-inset-bottom)) + min(170px,40vw) + 10px);width:min(170px,40vw);background:rgba(4,30,48,.72);border-radius:12px;padding:6px 10px;font-size:12px;font-weight:800}
+#lnbox b{color:var(--y)}#lnbox input{width:100%;accent-color:#ff6a1a;height:28px;margin:0}
 #thr{width:84px;height:min(260px,42vh);border-radius:18px;background:rgba(4,30,48,.72);position:relative;touch-action:none;cursor:ns-resize}
 #thr:focus-visible{outline:3px solid var(--y)}
 #thr .tk{position:absolute;left:36px;width:12px;top:16px;bottom:16px;border-radius:6px;background:#0008}
@@ -66,6 +68,7 @@ html,body{margin:0;height:100%;background:#073a59;color:var(--ink);font:16px/1.4
 <div id="clock">6</div>
 <div id="msg"></div><div id="phase"></div><div id="motor"></div>
 <div id="spd">0<small>km/h</small></div>
+<div id="lnbox"><span>体の傾き <b id="lnv2">100%</b></span><input id="ln2" type="range" min="0" max="200" step="10" value="100" aria-label="体の傾き"></div>
 <div class="pad lp"><div id="hw" role="slider" aria-label="ハンドル" aria-valuemin="-100" aria-valuemax="100" tabindex="0">
 <svg viewBox="-80 -80 160 160" id="hwg"><circle r="68" fill="none" stroke="#1d2328" stroke-width="16"/><circle r="68" fill="none" stroke="#3a444c" stroke-width="10"/>
 <rect x="-6" y="-80" width="12" height="18" rx="3" fill="#ffd21f"/>
@@ -91,7 +94,7 @@ const STAGES={
 let STAGE='fukuoka',SG=STAGES.fukuoka;
 try{const v=localStorage.getItem('boat_stage');if(STAGES[v])STAGE=v;}catch(e){}
 let L,R,P,BX,BXL,BY,PITX,PITBACK;
-const LAPS=3,START_T=38,SIG=36,SL=0;   // ピット離れから大時計0まで36秒（1マーク→2マークを回って待機する時間）
+const LAPS=3,START_T=30,SIG=28,SL=0;   // ピット離れから大時計0まで28秒（2マークのまわりを大きく回って待機する時間）
 function setDims(k){SG=STAGES[k];STAGE=k;L=SG.L;R=SG.R;P=4*L+2*Math.PI*R;BY=SG.BY;BXL=L+SG.BXL;BX=L+SG.BX;PITBACK=SG.pit==='back';PITX=PITBACK?-L-100:-L-90;}
 setDims(STAGE);
 const COL=[['#ffffff','#111'],['#1a1a1a','#fff'],['#e3262b','#fff'],['#1f5fd6','#fff'],['#ffd21f','#111'],['#1f9b4a','#fff']];
@@ -100,6 +103,7 @@ let boats=[],state='menu',t0=0,clockT=0,record=null,view='fp',thr=0;
 try{record=JSON.parse(localStorage.getItem('boat_best')||'null')}catch(e){}
 const keys={l:0,r:0,u:0,d:0};
 let LEAN=1;try{const v=parseFloat(localStorage.getItem('boat_lean'));if(v>=0&&v<=2)LEAN=v;}catch(e){}   // ターンで体を内側に傾ける強さ（0〜2）
+function setLean(v){LEAN=Math.max(0,Math.min(2,Math.round(v*10)/10));const p=Math.round(LEAN*100);for(const [i,t] of [['ln','lnv'],['ln2','lnv2']]){const a=document.getElementById(i),b=document.getElementById(t);if(a)a.value=p;if(b)b.textContent=p+'%';}try{localStorage.setItem('boat_lean',String(LEAN))}catch(x){}}
 const HWMAX=330;let hwA=0,stSm=0;   // ハンドルの角度（度）。±330度（ほぼ1回転）でいっぱい
 function setHW(v){hwA=Math.max(-HWMAX,Math.min(HWMAX,v));const g=document.getElementById('hwg');if(g)g.style.transform=`rotate(${hwA}deg)`;}
 
@@ -300,16 +304,25 @@ function steerAI(b){
   if(state==='race'&&b.tac){b.gas=Math.min(b.gas,tactic(b).g*(Math.abs(d)>0.4?1:1.4));}
   if(state==='start')preAI(b);
 }
+// ピット離れのあとの回り方（ボートレース福岡の待機行動を参考）：
+// ピット→2マークの外を回る→スタンド側を水面のまん中まで→Uターンしてバック側を2マークへ→2マークをもう一度回る→待機
+function warmRoute(b){
+  const j=b.i*9,mid=SL-150;
+  const loop=[[mid+j,R+50+j],[mid-40+j,-R-20-j],[-L+60,-R-60-j],[-L-130-j,0]];
+  return PITBACK?[[-L-130-j,-30],[-L+60,R+70+j],...loop]:[[-L+80+j,R+40],...loop];
+}
 const ang=(b,tx,ty)=>{let d=Math.atan2(ty-b.y,tx-b.x)-b.a;while(d>Math.PI)d-=2*Math.PI;while(d<-Math.PI)d+=2*Math.PI;return d;};
 // スタート前：ピット離れ → バックを2マークへ → 2マークを回る → スタートラインのうしろに横ならびで待機 → 起こし（全開）
 function preAI(b){
   if(SIG-clockT<b.react){b.gas=0;b.steer=0;return;}
   const v=Math.hypot(b.vx,b.vy),slow=b.i<3,hx=SL-(slow?170:310),hy=R+12+b.i*Math.min(26,(BY-R-24)/6);
   if(!b.ph)b.ph='out';
-  if(b.ph==='out'){                                        // ピットを出たら1マーク→バック→2マークと大きく回る（外めを回る）
-    const [tx,ty]=pathPt(b.ps+90+v*0.4,60+b.i*8),d=ang(b,tx,ty);
-    b.steer=Math.max(-1,Math.min(1,d*3));b.gas=Math.abs(d)>0.6?0.35:(clockT<12?0.85:0.7);
-    if(b.r2&&b.y>R*0.5&&Math.cos(b.a)>0.3)b.ph='hold';
+  if(b.ph==='out'){                                        // ピットを出たら2マークのまわりを大きく1周してから待機へ
+    const W=warmRoute(b);if(!b.wp)b.wp=0;
+    const [tx,ty]=W[Math.min(b.wp,W.length-1)],d=ang(b,tx,ty);
+    if(Math.hypot(tx-b.x,ty-b.y)<70)b.wp++;
+    b.steer=Math.max(-1,Math.min(1,d*3));b.gas=Math.abs(d)>0.7?0.3:(clockT<12?0.8:0.6);
+    if(b.wp>=W.length)b.ph='hold';
     return;
   }
   const dist=SL-b.x,tr=clockT+b.delay;
@@ -341,7 +354,7 @@ function physics(b,dt){
   b.a+=b.steer*turn*dt;b.bank+=(b.steer*Math.min(1,sp/150)*0.25-b.bank)*Math.min(1,dt*5);
   b.vx=f*c-side*s;b.vy=f*s+side*c;b.x+=b.vx*dt;b.y+=b.vy*dt;
   bounds(b);
-  if(state==='start'&&clockT<=SIG){if(!b.r1&&b.x>L-30)b.r1=1;if(b.r1&&!b.r2&&b.x<-L+30)b.r2=1;}
+  if(state==='start'&&clockT<=SIG){if(!b.r1&&b.y>0&&b.x>SL-260)b.r1=1;if(b.r1&&!b.r2&&b.x<-L+20)b.r2=1;}
   const ns=prog(b.x,b.y);let d=ns-b.ps;if(d<-P/2)d+=P;if(d>P/2)d-=P;b.total+=d;b.ps=ns;
   if(state==='race'&&b.total<T1&&inTurn(b)&&!b.tac1)b.tac1=b.ctrl==='me'?tactic(b).t:b.tac;
   trail(b,sp);
@@ -352,7 +365,7 @@ function bounds(b){
       const vn=b.vx*nx+b.vy*ny;if(vn<0){b.vx-=1.5*vn*nx;b.vy-=1.5*vn*ny;b.vx*=0.85;b.vy*=0.85;}
       const tx=-ny,ty=nx,sg=Math.cos(b.a)*tx+Math.sin(b.a)*ty>=0?1:-1;let da=Math.atan2(ty*sg,tx*sg)-b.a;  // 艇の向きをマークにそう方向へ少し回す
       while(da>Math.PI)da-=2*Math.PI;while(da<-Math.PI)da+=2*Math.PI;b.a+=da*0.35;SND.hit(b);}}
-  if(Math.abs(b.x)<L&&Math.abs(b.y)<18){b.y=b.y<0?-18:18;b.vy*=-0.3;b.vx*=0.85;}
+  if(state!=='start'&&Math.abs(b.x)<L&&Math.abs(b.y)<18){b.y=b.y<0?-18:18;b.vy*=-0.3;b.vx*=0.85;}
   if(b.x<-BXL){b.x=-BXL;b.vx*=-0.3}if(b.x>BX){b.x=BX;b.vx*=-0.3}if(b.y<-BY){b.y=-BY;b.vy*=-0.3}if(b.y>BY){b.y=BY;b.vy*=-0.3}
 }
 function trail(b,sp){
@@ -528,7 +541,7 @@ function hud(){
   $('lap').innerHTML=pre?'<b>-</b>/3 周':`<b>${lap}</b>/${LAPS} 周`;
   $('pos').innerHTML=pre?(me.fly?'<b style="color:#ff6a1a">F</b>':'<b>-</b>着'):me.fly?'<b style="color:#ff6a1a">F</b>失格':`<b>${ranks().indexOf(me)+1}</b>着`;
   $('motor').style.display=pre?'block':'none';
-  $('phase').textContent=!pre?'':clockT>SIG?'まもなくピット離れ':!me.r1?'ピットを出て1マークを回ろう':!me.r2?'バックを走って2マークを回ろう':clockT>4?'スタートラインのうしろで待機':'大時計が0でスタートライン！';
+  $('phase').textContent=!pre?'':clockT>SIG?'まもなくピット離れ':!me.r1?'2マークの外を回って水面のまん中へ':!me.r2?'Uターンして2マークをもう一度回ろう':clockT>4?'スタートラインのうしろで待機':'大時計が0でスタートライン！';
   $('spd').innerHTML=Math.round(Math.hypot(me.vx,me.vy)*0.3)+'<small>km/h</small>';
 }
 function render(t,dt){
@@ -588,12 +601,12 @@ function intro(){
   showCard(`<h1>ボートレース</h1>
   <p>6艇で3周。何号艇になるかはランダム。</p>
   <p>右の<b>出力レバー</b>でエンジンの強さを決める。上げるほど速いけど、ターンでふくらむ。</p>
-  <p><b>ピット離れ</b>の合図でピットを出たら、1マーク→2マークと大きく回って、スタートラインのうしろで待機。大時計が<b>0</b>になってからスタートラインをこえよう。早すぎると<b>フライング</b>！</p>
+  <p><b>ピット離れ</b>の合図でピットを出たら、2マークのまわりを大きく1周して、スタートラインのうしろで待機。大時計が<b>0</b>になってからスタートラインをこえよう。早すぎると<b>フライング</b>！</p>
   <p>モーターは毎回ちがう（<b>出足</b>・<b>伸び</b>・<b>回り足</b>）。前の艇のうしろは<b>引き波</b>。外から全開で<b>まくり</b>、内に切りこめば<b>差し</b>。</p>
   <p style="margin:12px 0 4px"><b>ターンの体の傾き</b> <span id="lnv">${Math.round(LEAN*100)}%</span></p>
   <input id="ln" type="range" min="0" max="200" step="10" value="${Math.round(LEAN*100)}" style="width:100%;accent-color:#ff6a1a" aria-label="ターンの体の傾き">
   <p class="keys">ターンで体を内側に傾ける強さ。傾けると少し小さく回れる。130%をこえると傾けすぎで横にすべりやすい。</p>
-  <p class="keys">左下のハンドルを指でくるくる回して曲がる。パソコン：←→でハンドル、↑↓（W・S）で出力、Vで視点</p>
+  <p class="keys">左下のハンドルを指でくるくる回して曲がる。パソコン：←→でハンドル、↑↓（W・S）で出力、Q・Eで体の傾き、Vで視点</p>
   ${record?`<p class="keys">ベスト ${record.toFixed(2)}秒</p>`:''}
   <p style="margin-top:14px"><b>ステージ</b></p>
   <div id="stg" style="display:grid;gap:6px;text-align:left">${Object.entries(STAGES).map(([k,v])=>`<button data-k="${k}" style="border:2px solid ${k===STAGE?'#ff6a1a':'#dde5ea'};background:${k===STAGE?'#fff3ea':'#fff'};color:#0b2433;border-radius:12px;padding:8px 12px;text-align:left;font:inherit;cursor:pointer;min-height:44px"><b>${v.name}</b>${v.night?'（ナイター）':''}<br><small style="color:#4a6575">${v.note}</small></button>`).join('')}</div>
@@ -605,15 +618,16 @@ function intro(){
     <button class="go" id="fr" style="background:#0b5d8c">部屋に入る</button>
   </div>`);
   $('go').onclick=start;
-  $('ln').oninput=e=>{LEAN=e.target.value/100;$('lnv').textContent=e.target.value+'%';try{localStorage.setItem('boat_lean',String(LEAN))}catch(x){}};
+  $('ln').oninput=e=>setLean(e.target.value/100);
   document.querySelectorAll('#stg button').forEach(b=>b.onclick=()=>{buildStage(b.dataset.k);try{localStorage.setItem('boat_stage',b.dataset.k)}catch(e){}intro();});
   $('fr').onclick=()=>{const c=($('cd').value||'').replace(/\D/g,'').slice(0,4);if(c.length<1){$('cd').focus();return;}joinRoom(c,$('nm').value.trim());};
 }
 $('snd').textContent='音：'+(SND.on?'ON':'OFF');
+setLean(LEAN);$('ln2').oninput=e=>{setLean(e.target.value/100);};$('ln2').onchange=()=>$('ln2').blur();
 $('snd').onclick=()=>{SND.init();$('snd').textContent='音：'+(SND.toggle()?'ON':'OFF');$('snd').blur();};
 $('view').onclick=()=>{view=view==='fp'?'tp':'fp';$('view').textContent='視点：'+(view==='fp'?'一人称':'うしろ');$('view').blur();};
 const km={ArrowLeft:'l',a:'l',ArrowRight:'r',d:'r',ArrowUp:'u',w:'u',ArrowDown:'d',s:'d'};
-addEventListener('keydown',e=>{if(e.target.tagName==='INPUT'){if(e.key==='Enter'&&e.target.type!=='range')$('fr').click();return;}const k=km[e.key];if(k){keys[k]=1;e.preventDefault();}if(e.key==='v')$('view').click();
+addEventListener('keydown',e=>{if(e.target.tagName==='INPUT'){if(e.key==='Enter'&&e.target.type!=='range')$('fr').click();return;}const k=km[e.key];if(k){keys[k]=1;e.preventDefault();}if(e.key==='v')$('view').click();if(e.key==='q')setLean(LEAN-0.1);if(e.key==='e')setLean(LEAN+0.1);
   if(e.key==='Enter'&&$('menu').style.display!=='none')($('go')||$('again'))?.click();});
 addEventListener('keyup',e=>{const k=km[e.key];if(k)keys[k]=0;});
 // ハンドル：まわすとその角度のまま。はなすとゆっくり真ん中にもどる
