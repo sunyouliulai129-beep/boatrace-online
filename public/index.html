@@ -36,7 +36,7 @@ html,body{margin:0;height:100%;background:#073a59;color:var(--ink);font:16px/1.4
 #hw:focus-visible{outline:3px solid var(--y)}
 #hw svg{width:100%;height:100%;display:block;filter:drop-shadow(0 4px 6px #0008)}
 .lp{left:14px}.rp{right:14px}
-#lnbox{position:fixed;left:14px;bottom:calc(max(14px,env(safe-area-inset-bottom)) + min(170px,40vw) + 10px);width:min(170px,40vw);background:rgba(4,30,48,.72);border-radius:12px;padding:6px 10px;font-size:12px;font-weight:800}
+#lnbox{position:fixed;right:14px;bottom:calc(max(14px,env(safe-area-inset-bottom)) + min(260px,42vh) + 34px);width:150px;background:rgba(4,30,48,.72);border-radius:12px;padding:6px 10px;font-size:12px;font-weight:800}
 #lnbox b{color:var(--y)}#lnbox input{width:100%;accent-color:#ff6a1a;height:28px;margin:0}
 #thr{width:84px;height:min(260px,42vh);border-radius:18px;background:rgba(4,30,48,.72);position:relative;touch-action:none;cursor:ns-resize}
 #thr:focus-visible{outline:3px solid var(--y)}
@@ -94,7 +94,7 @@ const STAGES={
 let STAGE='fukuoka',SG=STAGES.fukuoka;
 try{const v=localStorage.getItem('boat_stage');if(STAGES[v])STAGE=v;}catch(e){}
 let L,R,P,BX,BXL,BY,PITX,PITBACK;
-const LAPS=3,START_T=30,SIG=28,SL=0;   // ピット離れから大時計0まで28秒（2マークのまわりを大きく回って待機する時間）
+const LAPS=3,START_T=30,SIG=28,SL=0,GAP=[SL-280,SL-50];   // GAP：ロープの切れ目（x）   // ピット離れから大時計0まで28秒（2マークのまわりを大きく回って待機する時間）
 function setDims(k){SG=STAGES[k];STAGE=k;L=SG.L;R=SG.R;P=4*L+2*Math.PI*R;BY=SG.BY;BXL=L+SG.BXL;BX=L+SG.BX;PITBACK=SG.pit==='back';PITX=PITBACK?-L-100:-L-90;}
 setDims(STAGE);
 const COL=[['#ffffff','#111'],['#1a1a1a','#fff'],['#e3262b','#fff'],['#1f5fd6','#fff'],['#ffd21f','#111'],['#1f9b4a','#fff']];
@@ -181,9 +181,12 @@ function buildStage(k){
   add(new THREE.Mesh(new THREE.BoxGeometry(6*42+30,4,40),pm),PITX+105,1,pz*(BY+18));
   for(let i=0;i<=6;i++)add(new THREE.Mesh(new THREE.BoxGeometry(3,5,34),wallM),PITX-21+i*42,2,pz*(BY+2));
   if(PITBACK)add(new THREE.Mesh(new THREE.BoxGeometry(300,80,160),new THREE.MeshLambertMaterial({color:'#d8d2c4'})),PITX+105,40,-BY-210);   // 競技棟
-  const rope=new THREE.Mesh(new THREE.CylinderGeometry(0.6,0.6,2*L),new THREE.MeshLambertMaterial({color:'#ffffff'}));rope.rotation.z=Math.PI/2;add(rope,0,1,0);
+  // まん中のロープ：待機行動でUターンして横切るところ（スタートラインの手前）は開けておく
+  const g0=GAP[0],g1=GAP[1],ropeM=new THREE.MeshLambertMaterial({color:'#ffffff'});
+  for(const [x0,x1] of [[-L,g0],[g1,L]]){const rp=new THREE.Mesh(new THREE.CylinderGeometry(0.6,0.6,x1-x0),ropeM);rp.rotation.z=Math.PI/2;add(rp,(x0+x1)/2,1,0);}
+  for(const gx of [g0,g1])add(new THREE.Mesh(new THREE.CylinderGeometry(3,3,10,10),new THREE.MeshLambertMaterial({color:'#ff6a1a'})),gx,4,0);
   const bM=new THREE.MeshLambertMaterial({color:'#ffd21f'});
-  for(let x=-L+40;x<L;x+=60)add(new THREE.Mesh(new THREE.SphereGeometry(4,10,8),bM),x,1.5,0);
+  for(let x=-L+40;x<L;x+=60)if(x<GAP[0]-10||x>GAP[1]+10)add(new THREE.Mesh(new THREE.SphereGeometry(4,10,8),bM),x,1.5,0);
   // ナイターの照明
   if(night){const lm=new THREE.MeshBasicMaterial({color:'#fff8e0'});
     for(const [x,z] of [[-L,-BY-140],[0,-BY-140],[L,-BY-140],[-L-200,BY+280],[L+200,BY+280]]){add(new THREE.Mesh(new THREE.BoxGeometry(6,150,6),wallM),x,75,z);add(new THREE.Mesh(new THREE.BoxGeometry(46,14,6),lm),x,152,z);}
